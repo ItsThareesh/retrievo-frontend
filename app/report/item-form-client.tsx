@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Combobox } from '@/components/ui/combo-box';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,7 @@ import { CalendarIcon, Loader2, MapPin, Upload, X } from 'lucide-react';
 import { format } from 'date-fns';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
+import { ImageSourceSheet } from '@/components/image-source-sheet';
 import {
     Form,
     FormControl,
@@ -94,6 +95,10 @@ interface ItemFormClientProps {
     type: "lost" | "found";
 }
 
+interface ImageField {
+    onChange: (value: File | null) => void;
+}
+
 export function ItemFormClient({ session, type }: ItemFormClientProps) {
     const [preview, setPreview] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -102,8 +107,24 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
     const [showConfirm, setShowConfirm] = useState(false);
     const [showSubmitting, setShowSubmitting] = useState(false);
     const [submitPhase, setSubmitPhase] = useState<SubmittingPhase>("loading");
+    const [photoSheetOpen, setPhotoSheetOpen] = useState(false);
+    const [isPhone, setIsPhone] = useState(false);
     const pendingValues = useRef<z.infer<typeof formSchema> | null>(null);
+    const desktopInputRef = useRef<HTMLInputElement>(null);
     const router = useRouter();
+
+    useEffect(() => {
+        const mediaQuery = window.matchMedia("(hover: none) and (pointer: coarse)");
+        const updateIsPhone = () => {
+            const matches = mediaQuery.matches;
+            setIsPhone(matches);
+            if (!matches) setPhotoSheetOpen(false);
+        };
+
+        updateIsPhone();
+        mediaQuery.addEventListener("change", updateIsPhone);
+        return () => mediaQuery.removeEventListener("change", updateIsPhone);
+    }, []);
 
     const form = useForm<z.infer<typeof formSchema>>({
         resolver: zodResolver(formSchema),
@@ -137,7 +158,7 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
         return file.size;
     }
 
-    function handleFileSelect(field: any) {
+    function handleFileSelect(field: ImageField) {
         return async (e: React.ChangeEvent<HTMLInputElement>) => {
             const file = e.target.files?.[0] ?? null;
 
@@ -176,6 +197,14 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
             } finally {
                 setIsCompressing(false);
             }
+        };
+    }
+
+    function handleFileSelectWithReset(field: ImageField) {
+        const select = handleFileSelect(field);
+        return async (e: React.ChangeEvent<HTMLInputElement>) => {
+            await select(e);
+            e.target.value = "";
         };
     }
 
@@ -333,7 +362,7 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
                             <FormItem className="col-span-1 md:col-span-2">
                                 <FormLabel>Title</FormLabel>
                                 <FormControl>
-                                    <Input placeholder="e.g. Blue Jansport Backpack" {...field} className="h-9" disabled={isSubmitting} />
+                                    <Input placeholder="e.g. Blue Jansport Backpack" {...field} className="h-9 placeholder:text-neutral-600" disabled={isSubmitting} />
                                 </FormControl>
                                 <FormDescription>
                                     A short, descriptive title for the item.
@@ -442,7 +471,7 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
                                                                     <p className="text-sm font-semibold leading-none">
                                                                         Location set to &quot;Other&quot;
                                                                     </p>
-                                                                    <p className="text-sm text-muted-foreground">
+                                                                    <p className="text-sm text-muted-foreground ">
                                                                         Items here aren&apos;t auto-matched. Mention the specific spot in the description so others can find it.
                                                                     </p>
                                                                 </div>
@@ -507,7 +536,7 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
                             <FormControl>
                                 <Textarea
                                     placeholder="Mention where it was found or its general appearance. Avoid sharing unique identifying details."
-                                    className="resize-none min-h-[120px]"
+                                    className="resize-none min-h-[120px] placeholder:text-neutral-600"
                                     disabled={isSubmitting}
                                     {...field} 
                                 />
@@ -522,7 +551,9 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
                 <FormField
                     control={form.control}
                     name="image"
-                    render={({ field }) => (
+                    render={({ field }) => {
+                        const handleImageSelect = handleFileSelectWithReset(field);
+                        return (
                         <FormItem className="space-y-4">
                             <FormLabel>Image</FormLabel>
 
@@ -563,35 +594,52 @@ export function ItemFormClient({ session, type }: ItemFormClientProps) {
                                 <Button
                                     type="button"
                                     variant="outline"
-                                    className="relative flex w-full items-center gap-4 px-4 py-14 cursor-pointer hover:bg-muted/50"
+                                    className="flex w-full items-center gap-4 px-4 py-14 cursor-pointer hover:bg-muted/50"
                                     disabled={isSubmitting}
+                                    onClick={() => {
+                                        if (isPhone) {
+                                            setPhotoSheetOpen(true);
+                                        } else {
+                                            desktopInputRef.current?.click();
+                                        }
+                                    }}
                                 >
                                     <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted/60">
-                                        <Upload className="h-6 w-6 text-muted-foreground" />
+                                        <Upload className="h-6 w-6 text-foreground" />
                                     </span>
                                     <span className="text-left">
                                         <span className="block text-sm font-medium">Add a photo</span>
                                         <span className="block text-xs text-muted-foreground/70">Take a photo or choose from gallery</span>
                                     </span>
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                        disabled={isSubmitting}
-                                        onChange={handleFileSelect(field)}
-                                    />
                                 </Button>
+                                <ImageSourceSheet
+                                    open={photoSheetOpen}
+                                    onOpenChange={setPhotoSheetOpen}
+                                    onFileSelect={handleImageSelect}
+                                    disabled={isSubmitting || isCompressing}
+                                />
+                                <input
+                                    ref={desktopInputRef}
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    tabIndex={-1}
+                                    aria-hidden="true"
+                                    disabled={isSubmitting}
+                                    onChange={handleImageSelect}
+                                />
                                 <p className="text-xs text-muted-foreground/60 text-center mt-1">Supports JPG, PNG, WebP, HEIC &middot; Auto-compressed under 1MB</p>
                             </>
                             )}
 
                             <FormMessage />
                         </FormItem>
-                    )} />
+                        );
+                    }} />
                 <Button
                     type="submit"
                     size="lg"
-                    className="w-full h-12 text-lg cursor-pointer"
+                    className="w-full h-12 text-lg font-bold cursor-pointer "
                     disabled={isSubmitting || isCompressing}
                 >
                     Report
